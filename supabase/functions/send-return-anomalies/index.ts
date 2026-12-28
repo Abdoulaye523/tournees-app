@@ -46,9 +46,11 @@ Deno.serve(async (req) => {
     if (day < FROM_DATE) return json({ day, anomalies: 0, sent: 0, note: `Avant le ${FROM_DATE}` })
 
     // Colis à retourner depuis FROM_DATE et tournées concernées
-    const { data: labels } = await admin.from('return_labels').select('task_date, tour_code, barcode, customer_name, reason, received_at, reflex_recv_status').gte('task_date', FROM_DATE).lte('task_date', day).or('reflex_recv_status.is.null,reflex_recv_status.neq.livre').limit(5000)
-    const { data: tours } = await admin.from('tours').select('id, name, heure_retour, heure_premiere_livraison, tours_references(name), delivery_dates!inner(delivery_date)')
-      .gte('delivery_dates.delivery_date', FROM_DATE).lte('delivery_dates.delivery_date', day).limit(5000)
+    // PostgREST plafonne chaque requête à 1000 lignes : on lit par pages (sinon les jours récents étaient tronqués et les anomalies disparaissaient)
+    const fetchAll = async (q: () => any) => { const out: any[] = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if ((data || []).length < 1000) break } return out }
+    const labels = await fetchAll(() => admin.from('return_labels').select('task_date, tour_code, barcode, customer_name, reason, received_at, reflex_recv_status').gte('task_date', FROM_DATE).lte('task_date', day).or('reflex_recv_status.is.null,reflex_recv_status.neq.livre').order('task_date').order('barcode'))
+    const tours = await fetchAll(() => admin.from('tours').select('id, name, heure_retour, heure_premiere_livraison, tours_references(name), delivery_dates!inner(delivery_date)')
+      .gte('delivery_dates.delivery_date', FROM_DATE).lte('delivery_dates.delivery_date', day).order('id'))
     const byTour: Record<string, any[]> = {}
     for (const l of labels || []) (byTour[`${l.task_date}|${l.tour_code || '—'}`] ||= []).push(l)
     const info = (t: any) => {
