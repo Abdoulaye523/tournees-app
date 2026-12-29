@@ -51,6 +51,24 @@ export default function Stock() {
     if (error) { setErr(`${error.message} (migration supabase_migration_stock_spot.sql lancée ?)`); return }
     setJour('spot'); setRows([]); chargerSpot()
   }
+  // Première présence dans Superflash (1er relevé de stock ou 1er import en tournée) -> ancienneté
+  const [presence, setPresence] = useState({})
+  useEffect(() => {
+    let stop = false
+    ;(async () => {
+      const refs = [...new Set(rows.map(r => String(r.reference || '').trim()).filter(Boolean))]
+      const out = {}
+      for (let i = 0; i < refs.length; i += 500) {
+        const { data } = await supabase.rpc('stock_premiere_presence', { refs: refs.slice(i, i + 500) })
+        for (const x of data || []) if (x.premiere) out[x.reference] = { d: x.premiere, o: x.origine }
+        if (stop) return
+      }
+      if (!stop) setPresence(out)
+    })()
+    return () => { stop = true }
+  }, [rows])
+  const aujourdhui = jour && jour !== 'spot' ? jour : new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
+  const jours_ = r => { const p = presence[String(r.reference || '').trim()]; return p ? Math.round((new Date(aujourdhui + 'T12:00:00Z') - new Date(p.d + 'T12:00:00Z')) / 864e5) : null }
   const heure = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' })
 
   useEffect(() => {
@@ -97,18 +115,18 @@ export default function Stock() {
   }, [rows, refs])
   const shown = useMemo(() => {
     const k = q.trim().toUpperCase()
-    const val = r => tri.k === 'qualite' ? qualite(r) : tri.k === 'client' ? client(r) : tri.k === 'quantite' ? Number(r.quantite) || 0 : String(r[tri.k] ?? '')
+    const val = r => tri.k === 'anciennete' ? (jours_(r) ?? -1) : tri.k === 'qualite' ? qualite(r) : tri.k === 'client' ? client(r) : tri.k === 'quantite' ? Number(r.quantite) || 0 : String(r[tri.k] ?? '')
     const cmp = (a, b) => { const x = val(a), y = val(b); return typeof x === 'number' ? x - y : x.localeCompare(y, 'fr', { numeric: true, sensitivity: 'base' }) }
     return rows.filter(r => (!qual || qualite(r) === qual) && (!k || `${r.reference || ''} ${r.designation || ''} ${r.emplacement || ''} ${qualite(r)} ${client(r)}`.toUpperCase().includes(k)))
       .sort((a, b) => tri.sens * cmp(a, b) || String(a.reference ?? '').localeCompare(String(b.reference ?? ''), 'fr', { numeric: true }))
-  }, [rows, q, qual, refs, tri])
+  }, [rows, q, qual, refs, tri, presence])
   const total = useMemo(() => shown.reduce((s, r) => s + (Number(r.quantite) || 0), 0), [shown])
   const run = jours.find(j => j.jour === jour)
   const estSpot = jour === 'spot'
 
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const csv = ['Référence;Client;Désignation;Qualité;Quantité;Emplacement;Date de réception', ...shown.map(r => [r.reference, client(r), r.designation, qualite(r), r.quantite, r.emplacement, r.extra?.date_reception].map(esc).join(';'))].join('\n')
+    const csv = ['Référence;Client;Désignation;Qualité;Quantité;Emplacement;Date de réception;Première présence;Origine;Jours depuis', ...shown.map(r => [r.reference, client(r), r.designation, qualite(r), r.quantite, r.emplacement, r.extra?.date_reception, presence[String(r.reference || '').trim()]?.d, presence[String(r.reference || '').trim()]?.o, jours_(r)].map(esc).join(';'))].join('\n')
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' })); a.download = `stock-${jour}.csv`; a.click()
   }
 
@@ -154,7 +172,7 @@ export default function Stock() {
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                   <thead><tr style={{ textAlign: 'left', color: 'var(--gray-500)', fontSize: 12 }}>
-                    {[['reference', 'Référence', { padding: '8px 16px' }], ['client', 'Client', {}], ['designation', 'Désignation', {}], ['qualite', 'Qualité', {}], ['quantite', 'Quantité', { textAlign: 'right' }], ['emplacement', 'Emplacement', { padding: '0 16px' }]].map(([k, l, st]) =>
+                    {[['reference', 'Référence', { padding: '8px 16px' }], ['client', 'Client', {}], ['designation', 'Désignation', {}], ['qualite', 'Qualité', {}], ['quantite', 'Quantité', { textAlign: 'right' }], ['emplacement', 'Emplacement', { padding: '0 16px' }], ['anciennete', 'Présent depuis', { textAlign: 'right', padding: '0 16px' }]].map(([k, l, st]) =>
                       <th key={k} style={{ ...st, cursor: 'pointer', userSelect: 'none' }} onClick={() => setTri(t => ({ k, sens: t.k === k ? -t.sens : 1 }))}>{l}{tri.k === k ? (tri.sens === 1 ? ' ▲' : ' ▼') : ''}</th>)}
                   </tr></thead>
                   <tbody>
@@ -162,9 +180,10 @@ export default function Stock() {
                       <tr key={i} style={{ borderTop: '1px solid var(--gray-100)' }}>
                         <td style={{ padding: '7px 16px', fontWeight: 600 }}>{r.reference}</td><td>{client(r)}</td><td>{r.designation}</td><td>{qualite(r)}</td>
                         <td style={{ textAlign: 'right' }}>{r.quantite ?? ''}</td><td style={{ padding: '0 16px' }}>{r.emplacement}</td>
+                        <td style={{ textAlign: 'right', padding: '0 16px', whiteSpace: 'nowrap' }} title={presence[String(r.reference || '').trim()] ? `Première présence : ${fr(presence[String(r.reference || '').trim()].d)} (${presence[String(r.reference || '').trim()].o})` : ''}>{jours_(r) == null ? '…' : jours_(r) === 0 ? 'aujourd\'hui' : `${jours_(r)} j`}</td>
                       </tr>
                     ))}
-                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td /><td /><td style={{ textAlign: 'right' }}>{total}</td><td /></tr>
+                    <tr style={{ borderTop: '2px solid var(--gray-200, #e5e7eb)', fontWeight: 700 }}><td style={{ padding: '8px 16px' }}>Total ({shown.length} lignes)</td><td /><td /><td /><td style={{ textAlign: 'right' }}>{total}</td><td /><td /></tr>
                   </tbody>
                 </table>
                 {shown.length > 1000 && <div style={{ padding: 10, fontSize: 12, color: 'var(--gray-400)' }}>Affichage limité aux 1 000 premières lignes : affine la recherche ou exporte en CSV.</div>}
