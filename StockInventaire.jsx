@@ -1,11 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
-import { ClipboardCheck, X, MapPin, Trash2, Download, Save, ArrowLeft, Search } from 'lucide-react'
+import { ClipboardCheck, X, MapPin, Trash2, Download, Save, ArrowLeft, Search, Keyboard } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 // Inventaire : on choisit (ou scanne) un emplacement, on scanne les BP qu'il contient et les écarts
 // avec le relevé REFLEX s'affichent tout de suite (manquants / en trop / trouvés ailleurs).
+// Un scan suffit : comme au contrôle des tournées, le code est pris en compte dès que la douchette a fini
+// d'écrire (150 ms sans nouveau caractère), sans Entrée. La saisie au clavier passe par le bouton clavier.
+const DELAI_SCAN = 150
+const POPUP_DURATION = 2500
+const RESULTATS = {
+  ok: { label: 'Colis conforme', sub: 'Attendu à cet emplacement', cls: 'ok', icon: '✓' },
+  ailleurs: { label: 'Mauvais emplacement', cls: 'wrong', icon: '⚠' },
+  inconnu: { label: 'Colis inconnu', sub: 'Absent du relevé de stock', cls: 'unknown', icon: '?' },
+  deja: { label: 'Colis déjà scanné', sub: 'Déjà compté à cet emplacement', cls: 'already', icon: '↺' },
+}
 const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '')
 const KEY = 'inventaire-blanc-en-cours'
 const lire = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null') } catch { return null } }
@@ -20,7 +30,14 @@ export default function StockInventaire({ rows, jour, onClose }) {
   const [q, setQ] = useState('')
   const [bilan, setBilan] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [manuel, setManuel] = useState(false)
+  const [popup, setPopup] = useState(null)
   const ref = useRef(null)
+  const scanTimer = useRef(null)
+  const popupTimer = useRef(null)
+  const rechercheTimer = useRef(null)
+  const debutRecherche = useRef(0)
+  const traiterRef = useRef(null)
 
   useEffect(() => { ecrire({ scans, emp: empCourant }) }, [scans, empCourant])
   useEffect(() => {
@@ -29,6 +46,8 @@ export default function StockInventaire({ rows, jour, onClose }) {
     ref.current?.focus()
     return () => clearInterval(t)
   }, [empCourant])
+  useEffect(() => () => { clearTimeout(scanTimer.current); clearTimeout(rechercheTimer.current) }, [empCourant])
+  useEffect(() => () => clearTimeout(popupTimer.current), [])
 
   // Emplacements du relevé : { cle, nom, bps: [rows] }
   const emps = useMemo(() => {
@@ -60,15 +79,47 @@ export default function StockInventaire({ rows, jour, onClose }) {
   const cur = empCourant ? (parCle.get(empCourant) || { cle: empCourant, nom: empCourant, bps: [] }) : null
   const ec = cur ? (stats.get(cur.cle) || ecarts(cur)) : null
 
-  function valider(e) {
-    e.preventDefault()
-    const v = saisie.trim(); setSaisie('')
+  function afficher(type, bp, sub) {
+    clearTimeout(popupTimer.current)
+    setPopup({ type, bp, sub })
+    popupTimer.current = setTimeout(() => setPopup(null), POPUP_DURATION)
+  }
+  function traiter(code) {
+    clearTimeout(scanTimer.current)
+    const v = code.trim(); setSaisie('')
     if (!v) return
     const k = norm(v)
-    if (parCle.has(k) && !bpConnus.has(k)) { setEmpCourant(k); toast.success(`Emplacement ${parCle.get(k).nom}`); return }
+    if (parCle.has(k) && !bpConnus.has(k)) { setPopup(null); setEmpCourant(k); toast.success(`Emplacement ${parCle.get(k).nom}`); return }
     if (!cur) return
-    if (scans.some(s => norm(s.emp) === cur.cle && norm(s.bp) === k)) { toast('Déjà scanné ici', { icon: '↺' }); return }
+    if (scans.some(s => norm(s.emp) === cur.cle && norm(s.bp) === k)) { afficher('deja', v); return }
     setScans(s => [...s, { emp: cur.nom, bp: v }])
+    const attendus = attenduPar.get(k)
+    if (cur.bps.some(r => norm(r.reference) === k)) afficher('ok', v)
+    else if (attendus) afficher('ailleurs', v, `Attendu en ${[...new Set(attendus)].join(', ')}`)
+    else afficher('inconnu', v)
+  }
+  traiterRef.current = traiter // le minuteur doit voir l'état à jour (scans enchaînés)
+
+  function saisir(v) {
+    setSaisie(v)
+    clearTimeout(scanTimer.current)
+    if (manuel) return
+    const k = norm(v)
+    // Moins de 5 caractères : seulement un emplacement connu (évite d'enregistrer un code tronqué)
+    if (k.length >= 5 || parCle.has(k)) scanTimer.current = setTimeout(() => traiterRef.current(v), DELAI_SCAN)
+  }
+
+  // Liste des emplacements : le champ sert aussi à chercher au clavier, donc ouverture directe seulement
+  // si le code exact est arrivé d'un trait (douchette), pas s'il a été tapé.
+  function rechercher(v) {
+    const now = Date.now()
+    if (!q || !v) debutRecherche.current = now
+    setQ(v)
+    clearTimeout(rechercheTimer.current)
+    const k = norm(v)
+    if (parCle.has(k) && now - debutRecherche.current < 40 * k.length) {
+      rechercheTimer.current = setTimeout(() => { setEmpCourant(k); setQ('') }, DELAI_SCAN)
+    }
   }
   const retirer = bp => setScans(s => s.filter(x => !(norm(x.emp) === cur.cle && x.bp === bp)))
   const abandonner = () => { if (window.confirm('Abandonner cet inventaire ?')) { setScans([]); setEmpCourant(null); ecrire(null); onClose() } }
@@ -132,13 +183,26 @@ export default function StockInventaire({ rows, jour, onClose }) {
   // ---- Un emplacement ouvert
   if (cur) return (
     <div className="card" style={{ marginBottom: 16, overflow: 'hidden' }}>{entete}
+      {popup && (
+        <div className={`scan-overlay ${RESULTATS[popup.type].cls}`}>
+          <div style={{ fontSize: 24, flexShrink: 0 }}>{RESULTATS[popup.type].icon}</div>
+          <div>
+            <div className="scan-overlay-title">{RESULTATS[popup.type].label}</div>
+            <div className="scan-overlay-sub">{popup.sub || RESULTATS[popup.type].sub}
+              <span style={{ display: 'block', opacity: 0.7, fontSize: 11, marginTop: 2, fontFamily: 'monospace' }}>{popup.bp}</span></div>
+          </div>
+        </div>)}
       <div style={{ padding: 16 }}>
         <button className="btn btn-secondary btn-sm" onClick={() => setEmpCourant(null)}><ArrowLeft size={14} /> Emplacements</button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 0', fontSize: 16 }}><MapPin size={16} /> <strong>{cur.nom}</strong>
           <span style={{ marginLeft: 'auto', fontSize: 14, color: 'var(--gray-500)' }}>{ec.ok} / {ec.nbAttendus} trouvés</span></div>
-        <form onSubmit={valider}>
-          <input ref={ref} className="form-input" value={saisie} onChange={e => setSaisie(e.target.value)} autoComplete="off" autoCapitalize="characters"
-            placeholder="Scanner un BP (ou un autre emplacement)" style={{ width: '100%', fontSize: 16, padding: '10px 12px' }} />
+        <form onSubmit={e => { e.preventDefault(); traiter(saisie) }} style={{ display: 'flex', gap: 8 }}>
+          <input key={manuel ? 'clavier' : 'scan'} ref={ref} autoFocus className="form-input" value={saisie} onChange={e => saisir(e.target.value)}
+            autoComplete="off" autoCorrect="off" spellCheck={false} autoCapitalize="characters" inputMode={manuel ? 'text' : 'none'}
+            placeholder={manuel ? 'Taper un BP puis Valider' : 'Scanner un BP (ou un autre emplacement)'} style={{ flex: 1, minWidth: 0, fontSize: 16, padding: '10px 12px' }} />
+          {manuel && <button type="submit" className="btn btn-primary" disabled={!saisie.trim()}>Valider</button>}
+          <button type="button" className={`btn ${manuel ? 'btn-primary' : 'btn-secondary'}`} title={manuel ? 'Revenir au scan' : 'Saisie manuelle'}
+            onClick={() => { clearTimeout(scanTimer.current); setSaisie(''); setManuel(m => !m) }}><Keyboard size={16} /></button>
         </form>
         {ec.enTrop.length > 0 && (
           <div style={{ marginTop: 12, border: '1px solid #bfdbfe', background: '#eff6ff', borderRadius: 6, padding: 10 }}>
@@ -162,7 +226,7 @@ export default function StockInventaire({ rows, jour, onClose }) {
       <div style={{ padding: 16 }}>
         <div style={{ position: 'relative', marginBottom: 10 }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: 12, color: 'var(--gray-400)' }} />
-          <input className="form-input" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { const k = norm(q); if (parCle.has(k)) { setEmpCourant(k); setQ('') } else if (filtres.length === 1) { setEmpCourant(filtres[0].cle); setQ('') } } }}
+          <input className="form-input" value={q} onChange={e => rechercher(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { clearTimeout(rechercheTimer.current); const k = norm(q); if (parCle.has(k)) { setEmpCourant(k); setQ('') } else if (filtres.length === 1) { setEmpCourant(filtres[0].cle); setQ('') } } }}
             placeholder="Rechercher ou scanner un emplacement" style={{ width: '100%', paddingLeft: 32 }} />
         </div>
         <div style={{ fontSize: 13, color: 'var(--gray-500)', marginBottom: 8 }}>{comptes.length} / {emps.length} emplacements comptés · {avecEcart.length} avec écart</div>
