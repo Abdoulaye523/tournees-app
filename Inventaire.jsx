@@ -4,6 +4,7 @@ import { useAuth } from './AuthContext'
 import { Upload, FileText, X, Package, AlertTriangle, CheckCircle, Wifi, WifiOff, Keyboard, RefreshCw, Copy } from 'lucide-react'
 import toast from 'react-hot-toast'
 import * as XLSX from 'xlsx'
+import useRafale from './useRafale'
 
 const POPUP_DURATION = 2500
 
@@ -45,6 +46,9 @@ export default function Inventaire() {
   const manualInputRef = useRef(null)
   const popupTimer = useRef(null)
   const bufferTimer = useRef(null)
+  const manualTimer = useRef(null)
+  const manualSubmitRef = useRef(null)
+  const estScan = useRafale()
 
   useEffect(() => {
     const on = () => setOnline(true)
@@ -403,7 +407,18 @@ export default function Inventaire() {
     }
   }
 
+  // Un scan reçu pendant la saisie manuelle est enregistré directement ; une frappe attend « Valider ».
+  function handleManualChange(e) {
+    const val = e.target.value
+    const scan = estScan(manualInput, e)
+    setManualInput(val)
+    clearTimeout(manualTimer.current)
+    if (scan && val.trim().length >= 5) manualTimer.current = setTimeout(() => manualSubmitRef.current?.(), 150)
+  }
+
+  manualSubmitRef.current = handleManualSubmit
   function handleManualSubmit() {
+    clearTimeout(manualTimer.current)
     const text = manualInput.trim()
     if (text.length >= 5) { processBarcodesBatch(text); setManualInput(''); if (manualInputRef.current) manualInputRef.current.focus() }
   }
@@ -751,7 +766,7 @@ export default function Inventaire() {
               ref={manualInputRef}
               className="form-input"
               value={manualInput}
-              onChange={e => setManualInput(e.target.value)}
+              onChange={handleManualChange}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleManualSubmit() }; if (e.key === 'Escape') { setManualMode(false); setManualInput('') } }}
               placeholder={'Numéro de colis\nou plusieurs numéros collés (un par ligne)'}
               autoComplete="off"
