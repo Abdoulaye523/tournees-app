@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext'
 import { useDemandeNotifications } from './demandeNotifications'
 import { useUnrecognizedRounds } from './unrecognizedRounds'
 import {
-  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, MailIcon, PackageX, ClipboardCheck, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell, Boxes, ScanLine
+  LayoutDashboard, Truck, Upload, Users, Search, FileSearch, RotateCcw, LogOut, Menu, X, BookMarked, ClipboardList, Map, Activity, MailIcon, PackageX, MessageSquarePlus, AlertTriangle, ListChecks, LayoutGrid, Bell, Boxes, ScanLine
 } from 'lucide-react'
 
 // Menu regroupé par section (le Dashboard est seul, en haut)
@@ -45,7 +45,6 @@ const navSections = [
       { to: '/admin/suivi-tournees', label: 'Suivi des tournées', icon: <Activity size={16} /> },
       { to: '/admin/groupages', label: 'Suivi des groupages', icon: <Truck size={16} /> },
       { to: '/admin/colis-non-rapatries', label: 'Colis non rapatriés', icon: <PackageX size={16} /> },
-      { to: '/admin/inventaire', label: 'Inventaire', icon: <ClipboardCheck size={16} /> },
       { to: '/admin/search-tours', label: 'Recherche tournées', icon: <FileSearch size={16} /> },
       { to: '/admin/search-parcel', label: 'Recherche colis', icon: <Search size={16} /> },
     ],

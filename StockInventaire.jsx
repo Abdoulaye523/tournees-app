@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
-import { ClipboardCheck, X, MapPin, Trash2, Download, Save, ArrowLeft, Search, Keyboard } from 'lucide-react'
+import { ClipboardCheck, X, MapPin, Trash2, Download, Save, ArrowLeft, Search, Keyboard, Archive, ArchiveRestore } from 'lucide-react'
 import toast from 'react-hot-toast'
 import useRafale from './useRafale'
 
@@ -33,6 +33,8 @@ export default function StockInventaire({ rows, jour, onClose }) {
   const [saving, setSaving] = useState(false)
   const [manuel, setManuel] = useState(false)
   const [popup, setPopup] = useState(null)
+  const [archives, setArchives] = useState(new Set()) // clés des emplacements archivés (communs à tous les inventaires)
+  const [voirArchives, setVoirArchives] = useState(false)
   const ref = useRef(null)
   const scanTimer = useRef(null)
   const popupTimer = useRef(null)
@@ -49,6 +51,12 @@ export default function StockInventaire({ rows, jour, onClose }) {
   }, [empCourant])
   useEffect(() => () => { clearTimeout(scanTimer.current); clearTimeout(rechercheTimer.current) }, [empCourant])
   useEffect(() => () => clearTimeout(popupTimer.current), [])
+  useEffect(() => {
+    supabase.from('inventaire_emplacements_archives').select('cle').then(({ data, error }) => {
+      if (error) toast.error(`Emplacements archivés non chargés : ${error.message}`)
+      else setArchives(new Set((data || []).map(a => a.cle)))
+    })
+  }, [])
 
   // Emplacements du relevé : { cle, nom, bps: [rows] }
   const emps = useMemo(() => {
@@ -127,9 +135,25 @@ export default function StockInventaire({ rows, jour, onClose }) {
   const retirer = bp => setScans(s => s.filter(x => !(norm(x.emp) === cur.cle && x.bp === bp)))
   const abandonner = () => { if (window.confirm('Abandonner cet inventaire ?')) { setScans([]); setEmpCourant(null); ecrire(null); onClose() } }
 
+  async function basculerArchive(e) {
+    const archive = archives.has(e.cle)
+    const t = supabase.from('inventaire_emplacements_archives')
+    const { error } = archive ? await t.delete().eq('cle', e.cle)
+      : await t.upsert({ cle: e.cle, nom: e.nom, archive_par: profile?.full_name || profile?.email || null, archive_at: new Date().toISOString() })
+    if (error) { toast.error(`${error.message} (migration supabase_migration_inventaire_archives.sql lancée ?)`); return }
+    setArchives(prev => { const n = new Set(prev); archive ? n.delete(e.cle) : n.add(e.cle); return n })
+    toast.success(archive ? `${e.nom} remis dans la liste` : `${e.nom} archivé`)
+  }
+
+  const nbArchives = emps.filter(e => archives.has(e.cle)).length
+  // Un emplacement archivé mais quand même compté (scanné) reste dans le total et le bilan
+  const aCompter = emps.filter(e => !archives.has(e.cle) || stats.get(e.cle)?.commence)
   const comptes = emps.filter(e => stats.get(e.cle)?.commence)
   const avecEcart = comptes.filter(e => { const s = stats.get(e.cle); return s.manquants.length || s.enTrop.length })
-  const filtres = useMemo(() => { const k = q.trim().toUpperCase(); return k ? emps.filter(e => e.nom.toUpperCase().includes(k)) : emps }, [emps, q])
+  const filtres = useMemo(() => {
+    const k = q.trim().toUpperCase()
+    return emps.filter(e => (voirArchives || !archives.has(e.cle)) && (!k || e.nom.toUpperCase().includes(k)))
+  }, [emps, q, archives, voirArchives])
 
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -232,14 +256,21 @@ export default function StockInventaire({ rows, jour, onClose }) {
           <input className="form-input" value={q} onChange={rechercher} onKeyDown={e => { if (e.key === 'Enter') { clearTimeout(rechercheTimer.current); const k = norm(q); if (parCle.has(k)) { setEmpCourant(k); setQ('') } else if (filtres.length === 1) { setEmpCourant(filtres[0].cle); setQ('') } } }}
             placeholder="Rechercher ou scanner un emplacement" style={{ width: '100%', paddingLeft: 32 }} />
         </div>
-        <div style={{ fontSize: 13, color: 'var(--gray-500)', marginBottom: 8 }}>{comptes.length} / {emps.length} emplacements comptés · {avecEcart.length} avec écart</div>
+        <div style={{ fontSize: 13, color: 'var(--gray-500)', marginBottom: 8 }}>{comptes.length} / {aCompter.length} emplacements comptés · {avecEcart.length} avec écart</div>
+        {nbArchives > 0 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--gray-500)', marginBottom: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={voirArchives} onChange={e => setVoirArchives(e.target.checked)} /> Afficher les emplacements archivés ({nbArchives})
+          </label>)}
         <div style={{ maxHeight: 420, overflowY: 'auto', border: '1px solid var(--gray-100)', borderRadius: 6 }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead><tr style={th}><th style={{ padding: '8px 12px' }}>Emplacement</th><th style={{ textAlign: 'right' }}>BP</th><th style={{ padding: '0 12px' }}>État</th></tr></thead>
-            <tbody>{filtres.map(e => { const s = stats.get(e.cle); const ecart = s.manquants.length + s.enTrop.length
-              return <tr key={e.cle} onClick={() => setEmpCourant(e.cle)} style={{ borderTop: '1px solid var(--gray-100)', cursor: 'pointer' }}>
+            <thead><tr style={th}><th style={{ padding: '8px 12px' }}>Emplacement</th><th style={{ textAlign: 'right' }}>BP</th><th style={{ padding: '0 12px' }}>État</th><th /></tr></thead>
+            <tbody>{filtres.map(e => { const s = stats.get(e.cle); const ecart = s.manquants.length + s.enTrop.length; const arch = archives.has(e.cle)
+              return <tr key={e.cle} onClick={() => setEmpCourant(e.cle)} style={{ borderTop: '1px solid var(--gray-100)', cursor: 'pointer', opacity: arch ? 0.55 : 1 }}>
                 <td style={{ padding: '9px 12px', fontWeight: 600 }}>{e.nom}</td><td style={{ textAlign: 'right' }}>{e.bps.length}</td>
-                <td style={{ padding: '0 12px', color: !s.commence ? 'var(--gray-400)' : ecart ? '#dc2626' : '#059669' }}>{!s.commence ? 'à faire' : ecart ? `${ecart} écart(s)` : 'conforme'}</td></tr> })}</tbody>
+                <td style={{ padding: '0 12px', color: !s.commence ? 'var(--gray-400)' : ecart ? '#dc2626' : '#059669' }}>{!s.commence ? (arch ? 'archivé' : 'à faire') : ecart ? `${ecart} écart(s)` : 'conforme'}</td>
+                <td style={{ textAlign: 'right', paddingRight: 8 }}><button className="btn btn-ghost btn-sm" title={arch ? `Désarchiver ${e.nom}` : `Archiver ${e.nom}`}
+                  onClick={ev => { ev.stopPropagation(); basculerArchive(e) }}>{arch ? <ArchiveRestore size={15} /> : <Archive size={15} />}</button></td></tr> })}
+              {!filtres.length && <tr><td colSpan={4} style={{ padding: 16, textAlign: 'center', color: 'var(--gray-400)' }}>Aucun emplacement{!voirArchives && nbArchives > 0 ? ' (regarde aussi dans les archivés)' : ''}</td></tr>}</tbody>
           </table>
         </div>
         <button className="btn btn-primary" style={{ marginTop: 12 }} disabled={!comptes.length} onClick={() => setBilan(true)}>Terminer l'inventaire</button>
