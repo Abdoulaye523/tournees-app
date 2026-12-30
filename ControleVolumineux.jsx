@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { supabase } from './supabase'
 import { Camera, Trash2 } from 'lucide-react'
 import CameraScanner from './CameraScanner'
+import { receptionnerRetour } from './retourScan'
 import { useAuth } from './AuthContext'
 
 const todayParis = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
@@ -31,6 +32,7 @@ export default function ControleVolumineux() {
   const traiter = useCallback(async (code) => {
     const bc = String(code || '').trim()
     if (bc.length < 5) return
+    receptionnerRetour(bc) // colis en attente de retour : le scan vaut accusé de réception
     const { data, error } = await supabase.from('parcels')
       .select('id, tour_id, barcode, tours!inner(name, tours_references(name), delivery_dates!inner(delivery_date))')
       .eq('barcode', bc).eq('excluded', false).eq('tours.delivery_dates.delivery_date', jourRef.current)

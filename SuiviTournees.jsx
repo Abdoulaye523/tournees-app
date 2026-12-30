@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle, RefreshCw, Clock, MapPin, ChevronDown, Chev
 import toast from 'react-hot-toast'
 import { useAuth } from './AuthContext'
 import { syncTourReturns } from './retourSync'
+import { receptionnerRetour } from './retourScan'
 import { printLabels, todayStr } from './retourLabels'
 
 const hhmm = iso => iso ? new Date(iso).toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }) : ''
@@ -154,7 +155,10 @@ export default function SuiviTournees({ readOnly = false }) {
     const code = scan.trim(); if (!code) return
     setScan('')
     const r = labels.find(x => x.barcode === code)
-    if (!r) return toast.error(`Code ${code} introuvable pour cette date`)
+    if (!r) { // colis d'une autre journée
+      if (await receptionnerRetour(code) === 0) toast.error(`Aucun retour en attente pour le code ${code}`)
+      return
+    }
     await receive([r])
   }
   async function print(list) {
