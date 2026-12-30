@@ -3,7 +3,7 @@
 Le robot tourne chez GitHub (ordinateur éteint, aucun problème) : il se connecte à Urbantz, lit les heures d'arrivée prévues
 du prochain jour de livraison et les écrit dans l'application. Du lundi au samedi à 10h30, heure de Paris.
 
-## Mise en place (compte GitHub victor-doneo, dépôt tournees-app)
+## Mise en place (compte GitHub Abdoulaye523, dépôt tournees-app)
 1. **Compte Urbantz dédié en lecture seule** (recommandé), ou à défaut votre compte. Sans double authentification.
 2. Dépôt → Settings → Secrets and variables → Actions → **New repository secret**, quatre secrets :
    - `URBANTZ_EMAIL` et `URBANTZ_PASSWORD` : identifiants Urbantz
