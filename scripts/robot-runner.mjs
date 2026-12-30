@@ -28,7 +28,7 @@ const push = async (txt, force) => {
   if (force || Date.now() - (push.t || 0) > 15000) { push.t = Date.now(); await sb.from('robot_jobs').update({ log: log.slice(-8000) }).eq('id', job.id) }
 }
 const download = async f => {
-  const r = await fetch(`https://api.github.com/repos/Victor-doneo/tournees-app/contents/scripts/${f}?ref=main`, { headers: { Accept: 'application/vnd.github.raw' } })
+  const r = await fetch(`https://api.github.com/repos/Abdoulaye523/tournees-app/contents/scripts/${f}?ref=main`, { headers: { Accept: 'application/vnd.github.raw' } })
   if (!r.ok) throw new Error(`téléchargement de ${f} impossible (${r.status})`)
   writeFileSync(f, await r.text())
 }

@@ -30,7 +30,7 @@ SUPABASE_SERVICE_ROLE_KEY=
 @'
 @echo off
 cd /d C:\superflash-reflex
-powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/Victor-doneo/tournees-app/main/scripts/reflex-receptions.mjs -OutFile reflex-receptions.mjs"
+powershell -NoProfile -Command "Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/Abdoulaye523/tournees-app/main/scripts/reflex-receptions.mjs -OutFile reflex-receptions.mjs"
 node --env-file=.env reflex-receptions.mjs >> reflex.log 2>&1
 '@ | Set-Content -Encoding ASCII 'run-reflex.bat'
 

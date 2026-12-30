@@ -2,7 +2,7 @@
 // Corps : { workflow: 'returns' | 'import', date?: 'AAAA-MM-JJ', auto?: true }
 // Déployer avec « Verify JWT » désactivé (l'authentification est faite dans la fonction : utilisateur admin OU en-tête x-cron-secret = secret CRON_SECRET)
 // Déploiement : supabase functions deploy trigger-urbantz-returns
-// Secret à créer : GITHUB_DISPATCH_TOKEN = jeton GitHub « fine-grained » limité au dépôt Victor-doneo/tournees-app, permission Actions : Read and write
+// Secret à créer : GITHUB_DISPATCH_TOKEN = jeton GitHub « fine-grained » limité au dépôt Abdoulaye523/tournees-app, permission Actions : Read and write
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
@@ -27,7 +27,7 @@ Deno.serve(async (req) => {
     const file = workflow === 'import' ? 'urbantz-import.yml' : 'urbantz-retours.yml'
     const inputs: Record<string, string> = /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? { date } : {}
     if (auto === true) inputs.auto = 'true' // lancement planifié : le script respecte ses fenêtres horaires
-    const r = await fetch(`https://api.github.com/repos/Victor-doneo/tournees-app/actions/workflows/${file}/dispatches`, {
+    const r = await fetch(`https://api.github.com/repos/Abdoulaye523/tournees-app/actions/workflows/${file}/dispatches`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${gh}`, Accept: 'application/vnd.github+json', 'User-Agent': 'tournees-app' },
       body: JSON.stringify({ ref: 'main', inputs }),
