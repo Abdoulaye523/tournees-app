@@ -3,6 +3,7 @@ import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
 import { Camera, X } from 'lucide-react'
 import CameraScanner from './CameraScanner'
+import { receptionnerRetour } from './retourScan'
 
 const BUCKET = 'cmr-photos' // bucket privé existant (accès administrateur)
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
@@ -94,6 +95,7 @@ export default function GroupageReception({ groupage, onClose }) {
     if (pendingRef.current?.reserve) { setMsg({ etat: 'invalide', texte: 'Photo obligatoire avant de scanner le colis suivant', bc: pendingRef.current.bc }); return }
     if (pendingRef.current) { const p = pendingRef.current; setPending(null); if (!p.edit) await enregistrer(p, null, null) } // une modification abandonnée ne change rien
     if (!/^\d{13}$/.test(bc)) { setMsg({ etat: 'invalide', texte: 'Mauvais code barre probable', bc }); return }
+    receptionnerRetour(bc) // colis en attente de retour : le scan vaut accusé de réception
     const deja = scansRef.current.find(s => s.barcode === bc)
     if (deja) {
       if (profile?.role === 'admin') { setMsg({ etat: 'doublon', texte: `Déjà scanné${deja.reserve ? ' (' + deja.reserve + ')' : ''} : modifier la réserve`, bc }); setPending({ bc, edit: deja }); return }

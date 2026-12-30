@@ -4,6 +4,8 @@ import { supabase } from './supabase'
 import { useAuth } from './AuthContext'
 import { ArrowLeft, Package, CheckCircle, Wifi, WifiOff, Keyboard, AlertTriangle, Camera } from 'lucide-react'
 import CameraScanner from './CameraScanner'
+import { receptionnerRetour } from './retourScan'
+import toast from 'react-hot-toast'
 
 const POPUP_DURATION = 2500
 
@@ -195,6 +197,8 @@ export default function ScanPage() {
         toast.error('Erreur enregistrement scan - réessayez')
         return
       }
+
+      receptionnerRetour(bc) // colis en attente de retour : le scan vaut accusé de réception
 
       // Mettre à jour l'état local seulement après confirmation de l'INSERT
       if (resultType === 'ok') {
