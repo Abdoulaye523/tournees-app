@@ -18,7 +18,7 @@ export default function BackfillCodesPostaux() {
     let updated = 0, skipped = 0, failed = 0
     try {
       const [{ data: uploads, error: upErr }, { data: refs }, { data: dates }] = await Promise.all([
-        supabase.from('pdf_uploads').select('id, storage_path, filename').not('storage_path', 'is', null),
+        supabase.from('pdf_uploads').select('id, storage_path, filename, uploaded_at').not('storage_path', 'is', null),
         supabase.from('tours_references').select('id, name'),
         supabase.from('delivery_dates').select('id, delivery_date'),
       ])
@@ -33,7 +33,7 @@ export default function BackfillCodesPostaux() {
           const { data: blob, error: dlErr } = await supabase.storage.from('tour-pdfs').download(u.storage_path)
           if (dlErr) throw dlErr
           const text = await extractTextFromPDF(blob)
-          const { tours, pdfDate } = parsePDFText(text)
+          const { tours, pdfDate } = parsePDFText(text, u.uploaded_at ? new Date(u.uploaded_at) : new Date())
           for (const t of tours) {
             if (!t.codePostalPremiereLivraison) { skipped++; continue }
             const m = matchTourName(t.name, refs || [])

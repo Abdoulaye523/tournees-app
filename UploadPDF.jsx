@@ -78,7 +78,26 @@ function extractPostalCode(...candidateLines) {
   return null
 }
 
-export function parsePDFText(text) {
+const JOURS_SEMAINE = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi']
+
+// Année d'une date de livraison du PDF : celle écrite après le mois si elle y est, sinon l'année
+// (la plus proche d'aujourd'hui) où ce jour et ce mois tombent bien sur le jour de semaine indiqué.
+// Ex. : « samedi 2 janvier » importé le 31/12/2026 → 2027. Renvoie null si aucune année ne correspond.
+export function resolveYear(weekday, day, month, writtenYear, today = new Date()) {
+  if (writtenYear) return writtenYear
+  const wanted = JOURS_SEMAINE.indexOf(weekday.toLowerCase())
+  let best = null
+  for (let year = today.getFullYear() - 2; year <= today.getFullYear() + 2; year++) {
+    const d = new Date(year, month - 1, day, 12)
+    if (d.getMonth() !== month - 1 || d.getDay() !== wanted) continue
+    const gap = Math.abs(d - today)
+    if (!best || gap < best.gap) best = { year, gap }
+  }
+  return best ? best.year : null
+}
+
+// today : date de référence (date d'import pour la relecture d'un ancien PDF)
+export function parsePDFText(text, today = new Date()) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
   const tours = {}
   const seenTours = new Set()
@@ -103,15 +122,18 @@ export function parsePDFText(text) {
 
     // Détecter la date de la page courante
     // 🔧 Utiliser [^\s]+ au lieu de \w+ pour capturer les accents (Août, février, etc.)
-    const dateMatch = line.match(/(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})\s+([^\s]+)/i)
+    const dateMatch = line.match(/(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\s+(\d{1,2})(?:er)?\s+([^\s\d,.]+)[\s,.]*(20\d{2}(?!\d))?/i)
     if (dateMatch) {
-      const day = parseInt(dateMatch[1])
-      const monthStr = removeAccents(dateMatch[2].toLowerCase()) // 🔧 Normaliser avant lookup
+      const day = parseInt(dateMatch[2])
+      const monthStr = removeAccents(dateMatch[3].toLowerCase()) // 🔧 Normaliser avant lookup
       const month = monthsNormalized[monthStr]
       if (month) {
-        const year = new Date().getFullYear()
-        currentDate = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`
-        if (!pdfDateDetected) pdfDateDetected = currentDate
+        const year = resolveYear(dateMatch[1], day, month, dateMatch[4] ? parseInt(dateMatch[4]) : null, today)
+        // Date incohérente (ex. commentaire client erroné) : ignorée plutôt que rangée sur une mauvaise année
+        if (year) {
+          currentDate = `${year}-${String(month).padStart(2,'0')}-${String(day).padStart(2,'0')}`
+          if (!pdfDateDetected) pdfDateDetected = currentDate
+        } else console.warn('Date incohérente ignorée :', dateMatch[0])
       }
     }
 
